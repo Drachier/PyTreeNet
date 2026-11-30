@@ -124,7 +124,6 @@ def random_gauge_transformation(size: int = 2,
     positivity_check(size, "size")
     positivity_check(condition_number, "condition_number")
     positivity_check(largest_singular_value, "largest_singular_value")
-    unitary = random_unitary_matrix(size, seed=seed)
     if diagonal_generation_method == DiagonalGaugeGenerationMethod.LINEAR:
         diagonal_values = np.linspace(largest_singular_value / condition_number,
                                       largest_singular_value, size)
@@ -141,6 +140,9 @@ def random_gauge_transformation(size: int = 2,
     else:
         raise ValueError(f"Invalid diagonal_generation_method: {diagonal_generation_method}")
     diagonal_matrix = np.diag(diagonal_values)
-    gauge_transformation = unitary @ diagonal_matrix @ unitary.conj().T
-    inverse_gauge_transformation = unitary @ np.diag(1 / diagonal_values) @ unitary.conj().T
+    unitary_1 = random_unitary_matrix(size, seed=seed)
+    unitary_2 = random_unitary_matrix(size,
+                                      seed=seed + 1 if seed is not None else None)
+    gauge_transformation = unitary_1 @ diagonal_matrix @ unitary_2.conj().T
+    inverse_gauge_transformation = unitary_2 @ np.diag(1 / diagonal_values) @ unitary_1.conj().T
     return gauge_transformation, inverse_gauge_transformation
