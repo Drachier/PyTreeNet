@@ -431,7 +431,7 @@ def sketch_linear_combination(ttnss: list[TTNS],
     Returns:
         TTNS: The result of the linear combination.
     """
-    appl_obj = SRCTTNOApplication(ttnss,
+    appl_obj = SketchingApplication(ttnss,
                                   ttnos=ttnos,
                                   id_trafos_ttns=id_trafos_ttns,
                                   id_trafos_ttnos=id_trafos_ttnos,
@@ -469,7 +469,7 @@ def sketch_addition(ttnss: list[TTNS],
     Returns:
         TTNS: The sum of the input TTNSs.
     """
-    appl_obj = SRCTTNOApplication(ttnss,
+    appl_obj = SketchingApplication(ttnss,
                                   id_trafos_ttns=id_trafos_ttns,
                                   svd_params=svd_params,
                                   desired_dimension=desired_dimension,
@@ -511,7 +511,7 @@ def generate_sketch_tensors(ttns: TTNS,
         # one from the copy tensor. We need to combine them into one leg each.
         perm = _permutation_for_reshape(node)
         rand_tensor = np.transpose(rand_tensor, axes=perm)
-        new_shape = [copy_dmension*bond_dimension] * num_neighbours + input_dims
+        new_shape = [copy_dimension*bond_dimension] * num_neighbours + input_dims
         rand_tensor = np.reshape(rand_tensor, new_shape)
         tensors[node_id] = rand_tensor
         seed = None if seed is None else seed + 1

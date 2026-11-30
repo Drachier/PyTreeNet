@@ -113,10 +113,30 @@ def make_runtime_extractor(run_time_id: str) -> Callable:
                 result.operator_result(run_time_id))
     return extract_bd_vs_runtime
 
+def make_canon_time_extractor(canon_time_id: str) -> Callable:
+    """
+    Creates an extraction function for the bond dimension vs. canonicalisation
+    time data of a single configuration.
+
+    Args:
+        canon_time_id (str): The identifier of the canonicalisation time result
+            of the configuration.
+
+    Returns:
+        Callable: The extraction function taking only the simulation results.
+    """
+    def extract_bd_vs_canon_time(result: Results
+                                 ) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
+        return (result.operator_result(BOND_DIM_ID),
+                result.operator_result(canon_time_id))
+    return extract_bd_vs_canon_time
+
 def load_data(md_filter: MetadataFilter,
               directory_path: str,
               parameter_class: type[ApplicationParams]
-              ) -> dict[str, tuple[StandardPlottable, StandardPlottable]]:
+              ) -> dict[str, tuple[StandardPlottable,
+                                   StandardPlottable,
+                                   StandardPlottable | None]]:
     """
     Load data from the specified directory and filter it based on the provided
     metadata filter.
@@ -128,16 +148,19 @@ def load_data(md_filter: MetadataFilter,
             parameters of the data.
 
     Returns:
-        dict[str, tuple[StandardPlottable, StandardPlottable]]: A dictionary
-        mapping the configuration names to tuples of plottables for bond
-        dimension vs. error and bond dimension vs. runtime.
+        dict[str, tuple[StandardPlottable, StandardPlottable,
+        StandardPlottable | None]]: A dictionary mapping the configuration
+        names to tuples of plottables for bond dimension vs. error, bond
+        dimension vs. runtime, and bond dimension vs. canonicalisation time.
+        The canonicalisation-time plottable is None for configurations without
+        canonicalisation.
     """
     params_results = md_filter.load_valid_results_and_parameters(directory_path,
                                                                  parameter_class=parameter_class)
-    config_data = {config.name: ([], []) for config in ROOT_CONFIGS}
+    config_data = {config.name: ([], [], []) for config in ROOT_CONFIGS}
     for params, results in params_results:
         for config in ROOT_CONFIGS:
-            trunc_error_id, run_time_id = config_res_ids(config)
+            trunc_error_id, run_time_id, canon_time_id = config_res_ids(config)
             lc = build_lineconfig(config)
             bd_vs_err = StandardPlottable.from_simulation_result(results,
                                                                  params,
@@ -149,13 +172,23 @@ def load_data(md_filter: MetadataFilter,
             bd_vs_runtime.line_config = lc
             config_data[config.name][0].append(bd_vs_err)
             config_data[config.name][1].append(bd_vs_runtime)
+            if config.canonicalisation is not CanonicalisationMode.NONE:
+                bd_vs_canon = StandardPlottable.from_simulation_result(
+                    results, params, make_canon_time_extractor(canon_time_id))
+                bd_vs_canon.line_config = lc
+                config_data[config.name][2].append(bd_vs_canon)
     out = {}
     for config in ROOT_CONFIGS:
         err_plt = ConvergingPlottable.from_multiple_standards(config_data[config.name][0]).average_results()
         runtime_plt = ConvergingPlottable.from_multiple_standards(config_data[config.name][1]).average_results()
         err_plt.line_config.label = config_label(config)
         runtime_plt.line_config.label = config_label(config)
-        out[config.name] = (err_plt, runtime_plt)
+        if config.canonicalisation is not CanonicalisationMode.NONE:
+            canon_plt = ConvergingPlottable.from_multiple_standards(config_data[config.name][2]).average_results()
+            canon_plt.line_config.label = config_label(config)
+        else:
+            canon_plt = None
+        out[config.name] = (err_plt, runtime_plt, canon_plt)
     return out
 
 def plot_all(md_filter: MetadataFilter,
@@ -164,8 +197,10 @@ def plot_all(md_filter: MetadataFilter,
              save_path: str | None = None
              ) -> None:
     """
-    Plots the bond dimension vs. error and bond dimension vs. runtime data for
-    all configurations after filtering the data based on the metadata filter.
+    Plots the bond dimension vs. error, bond dimension vs. runtime, and bond
+    dimension vs. canonicalisation time data for all configurations after
+    filtering the data based on the metadata filter. The canonicalisation time
+    is only plotted for configurations that perform canonicalisation.
 
     Args:
         md_filter (MetadataFilter): The metadata filter to apply.
@@ -176,14 +211,16 @@ def plot_all(md_filter: MetadataFilter,
             the plot will be displayed instead of being saved. Defaults to None.
     """
     data = load_data(md_filter, directory_path, parameter_class)
-    fig, axs = plt.subplots(1, 2, figsize=(10, 5))
-    x_labels = ("Bond Dimension", "Bond Dimension")
-    y_labels = ("Error", "Runtime [s]")
-    xlog = (False, False)
-    ylog = (True, True)
-    for _, (bd_vs_err, bd_vs_runtime) in data.items():
+    fig, axs = plt.subplots(1, 3, figsize=(15, 5))
+    x_labels = ("Bond Dimension", "Bond Dimension", "Bond Dimension")
+    y_labels = ("Error", "Runtime [s]", "Canonicalisation Time [s]")
+    xlog = (False, False, False)
+    ylog = (True, True, True)
+    for _, (bd_vs_err, bd_vs_runtime, bd_vs_canon) in data.items():
         bd_vs_err.plot_on_axis(axs[0])
         bd_vs_runtime.plot_on_axis(axs[1])
+        if bd_vs_canon is not None:
+            bd_vs_canon.plot_on_axis(axs[2])
     for ax, x_label, y_label, x_log, y_log in zip(axs, x_labels, y_labels, xlog, ylog):
         ax.set_xlabel(x_label)
         ax.set_ylabel(y_label)
@@ -213,13 +250,13 @@ def standard_plot_main(parameter_class: type[ApplicationParams]) -> None:
         print("Usage: python plot.py <data_directory>")
         sys.exit(1)
     data_dir = sys.argv[1]
-    bond_dims = (10, 20, 40, 50)
+    bond_dims = (10, 20, 25, 30, 40)
     for distribution in ElementDistribution:
         for bond_dim in bond_dims:
             print(f"Plotting for distribution: {distribution.value},"
                   + f" bond dimension: {bond_dim}")
             md_filter = MetadataFilter()
-            md_filter.add_to_criterium("phys_dim", 3)
+            md_filter.add_to_criterium("phys_dim", 2)
             md_filter.add_to_criterium("structure", "mps")
             md_filter.add_to_criterium("sys_size", 50)
             md_filter.add_to_criterium("bond_dim", bond_dim)

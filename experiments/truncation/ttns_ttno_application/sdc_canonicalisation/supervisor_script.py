@@ -21,13 +21,13 @@ def generate_parameter_set() -> list[SDCCanonicalisationParams]:
     Returns:
         list[SDCCanonicalisationParams]: A list of simulation parameters.
     """
-    phys_dim = 3
+    phys_dim = 2
     structure = TTNStructure.MPS
     sys_size = 50
     distributions = (ElementDistribution.UNIFORM,
                      ElementDistribution.GAUSSIAN)
-    seeds = (1234, 4321, 32974, 238934, 239401)
-    bond_dims = (10, 20, 40, 50)
+    seeds = (1234, 4321, 32974, 238934, 239401, 12343, 3938485, 39284, 596983, 4820395)
+    bond_dims = (10, 20, 25, 30, 40, 50)
     param_set = []
     for distribution, bond_dim, seed in product(distributions,
                                                 bond_dims,
