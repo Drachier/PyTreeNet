@@ -16,9 +16,7 @@ from time import time
 from copy import deepcopy
 import os
 import sys
-from typing import TYPE_CHECKING, Any
-
-import numpy as np
+from typing import TYPE_CHECKING
 
 from pytreenet.ttns.ttns_ttno.application import (ApplicationMethod,
                                                   apply_ttno_to_ttns)
@@ -32,6 +30,7 @@ from pytreenet.time_evolution.results import Results
 from pytreenet.util.tensor_splitting import SVDParameters
 from pytreenet.util.experiment_util.script_util import script_main
 from pytreenet.util.experiment_util.sim_params import SimulationParameters
+from pytreenet.core.leg_specification import LegSpecification
 
 # Make the shared code in the parent folder importable
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -46,25 +45,8 @@ TRUNC_ERROR_ID = "trunc_error"
 RUN_TIME_ID = "run_time"
 
 
-def get_bonds(ttn: TreeTensorNetwork) -> list[tuple[str, str]]:
-    """
-    Get all parent-child bonds in the TTN.
-
-    Args:
-        ttn: The tree tensor network.
-
-    Returns:
-        A list of tuples (child_id, parent_id) representing each bond.
-    """
-    bonds = []
-    for node_id, node in ttn.nodes.items():
-        if not node.is_root():
-            parent_id = node.parent
-            bonds.append((node_id, parent_id))
-    return bonds
-
-
 def insert_gauge_transformations(ttn: TreeTensorNetwork,
+                                 bond: tuple[str,str],
                                  condition_number: float,
                                  diagonal_generation_method: DiagonalGaugeGenerationMethod,
                                  seed: int | None = None
@@ -77,12 +59,15 @@ def insert_gauge_transformations(ttn: TreeTensorNetwork,
 
     Args:
         ttn: The tree tensor network to modify (a copy is made).
+        bond: The bond (as a tuple of child and parent node IDs) to apply
+            the gauge transformation to.
         condition_number: The condition number for the gauge transformation.
         diagonal_generation_method: The method to generate diagonal values.
         seed: Optional seed for random number generation.
 
     Returns:
-        A modified copy of the TTN with gauge transformations applied to all bonds.
+        A modified copy of the TTN with gauge transformations applied to the
+        specified bond.
     """
     # Work on a deep copy to avoid modifying the original
     result = deepcopy(ttn)
@@ -90,77 +75,52 @@ def insert_gauge_transformations(ttn: TreeTensorNetwork,
     # Generate a unique seed for each bond to ensure different gauges
     # We use the provided seed as a base
     if seed is None:
-        seed = 0
+        bond_seed = None
+    else:
+        bond_seed = seed + hash(bond) % (2**32)
 
-    bonds = get_bonds(result)
+    # Generate gauge transformation matrices
+    # We need to determine the bond dimension
+    bond_dim = result.bond_dim(*bond)
 
-    for idx, (child_id, parent_id) in enumerate(bonds):
-        # Use a different seed for each bond
-        bond_seed = seed + idx * 1000
+    gauge_matrix, inverse_gauge = random_gauge_transformation(
+        size=bond_dim,
+        condition_number=condition_number,
+        largest_singular_value=1.0,
+        diagonal_generation_method=diagonal_generation_method,
+        seed=bond_seed
+    )
 
-        # Generate gauge transformation matrices
-        # We need to determine the bond dimension
-        bond_dim = result.bond_dim(child_id, parent_id)
+    # Insert identity at the bond
+    identity_id = "identity"
+    result.insert_identity(*bond,
+                           new_identifier=identity_id)
+    
+    id_node = result.nodes[identity_id]
+    # Split the identity into gauge_matrix and inverse_gauge
+    # Leg specification for the parent side (connects to parent)
+    parent_id = id_node.parent
+    legs_a = LegSpecification(parent_id, [], [])
+    # Leg specification for the child side (connects to child)
+    child_id = id_node.children[0]
+    legs_b = LegSpecification(None, id_node.children, [])
 
-        gauge_matrix, inverse_gauge = random_gauge_transformation(
-            size=bond_dim,
-            condition_number=condition_number,
-            largest_singular_value=1.0,
-            diagonal_generation_method=diagonal_generation_method,
-            seed=bond_seed
-        )
+    # Replace identity with gauge and inverse gauge
+    gauge_id = "gauge"
+    inverse_gauge_id = "inverse_gauge"
+    result.split_node_replace(
+        identity_id,
+        gauge_matrix,
+        inverse_gauge,
+        identifier_a=gauge_id,
+        identifier_b=inverse_gauge_id,
+        legs_a=legs_a,
+        legs_b=legs_b
+    )
 
-        # Insert identity at the bond
-        result.insert_identity(child_id, parent_id)
-
-        # The identity node was created; we need to get its ID
-        # Find the identity node: it's the new node that's between child and parent
-        identity_id = None
-        for node_id, node in result.nodes.items():
-            if node_id not in ttn.nodes and node.parent == parent_id and child_id in node.children:
-                identity_id = node_id
-                break
-
-        if identity_id is None:
-            # Try alternative: the identity node should have exactly one parent and one child
-            for node_id, node in result.nodes.items():
-                if node_id not in ttn.nodes and len(node.children) == 1 and node.parent is not None:
-                    if child_id in node.children and node.parent == parent_id:
-                        identity_id = node_id
-                        break
-
-        if identity_id is None:
-            raise RuntimeError(f"Could not find identity node for bond ({child_id}, {parent_id})")
-
-        # Get the dimensions for splitting
-        from pytreenet.core.leg_specification import LegSpecification
-        
-        id_node = result.nodes[identity_id]
-        
-        # Split the identity into gauge_matrix and inverse_gauge
-        # Leg specification for the parent side (connects to parent)
-        legs_a = LegSpecification(id_node.parent, [], [])
-        # Leg specification for the child side (connects to child)
-        legs_b = LegSpecification(None, id_node.children, [])
-
-        # Replace identity with gauge and inverse gauge
-        result.split_node_replace(
-            identity_id,
-            gauge_matrix,
-            inverse_gauge,
-            identifier_a=f"{identity_id}_gauge_p",
-            identifier_b=f"{identity_id}_gauge_ch",
-            legs_a=legs_a,
-            legs_b=legs_b
-        )
-
-        # Contract gauge_matrix into parent and inverse_gauge into child
-        gauge_p_id = f"{identity_id}_gauge_p"
-        gauge_ch_id = f"{identity_id}_gauge_ch"
-
-        result.contract_nodes(parent_id, gauge_p_id, new_identifier=parent_id)
-        result.contract_nodes(child_id, gauge_ch_id, new_identifier=child_id)
-
+    # Contract gauge into parent and inverse gauge into child
+    result.contract_nodes(parent_id, gauge_id, new_identifier=parent_id)
+    result.contract_nodes(child_id, inverse_gauge_id, new_identifier=child_id)
     return result
 
 
@@ -176,7 +136,7 @@ def init_results(num_bonds: int, num_condition_numbers: int) -> Results:
         Results: The initialized results object.
     """
     num_res = num_bonds * num_condition_numbers
-    res_dtypes = {
+    res_dtypes: dict[str, type] = {
         BOND_ID_ID: int,
         CONDITION_NUMBER_ID: float,
         TRUNC_ERROR_ID: float,
@@ -250,39 +210,6 @@ class GaugeApplicationParams(SimulationParameters):
             "scale": self.distr_scale
         }
 
-    def to_json_dict(self) -> dict[str, Any]:
-        """
-        Converts the simulation parameters to a dictionary that can be
-        converted to JSON, handling tuples properly.
-
-        Returns:
-            dict[str, Any]: A dictionary representation of the simulation
-                parameters.
-        """
-        json_dict = super().to_json_dict()
-        # Convert tuples to lists for JSON serialization
-        if isinstance(json_dict.get("condition_numbers"), tuple):
-            json_dict["condition_numbers"] = list(json_dict["condition_numbers"])
-        return json_dict
-
-    @classmethod
-    def from_dict(cls, param_dict: dict[str, Any]) -> "GaugeApplicationParams":
-        """
-        Initializes the simulation parameters from a dictionary.
-
-        Args:
-            param_dict: A dictionary containing the simulation parameters.
-
-        Returns:
-            GaugeApplicationParams: An instance of the simulation parameters.
-        """
-        # Convert condition_numbers from list back to tuple if needed
-        if "condition_numbers" in param_dict and isinstance(param_dict["condition_numbers"], list):
-            param_dict = param_dict.copy()
-            param_dict["condition_numbers"] = tuple(param_dict["condition_numbers"])
-        return super().from_dict(param_dict)
-
-
 def run_simulation(params: GaugeApplicationParams) -> Results:
     """
     Runs the gauge transformation application simulation.
@@ -297,8 +224,6 @@ def run_simulation(params: GaugeApplicationParams) -> Results:
     Returns:
         Results: The results of the simulation.
     """
-    if params.structure is not TTNStructure.MPS:
-        raise ValueError("This experiment only supports MPS structure!")
 
     # Generate base MPS and MPO
     random_kwargs = params.random_generation_kwargs()
@@ -318,7 +243,7 @@ def run_simulation(params: GaugeApplicationParams) -> Results:
     )
 
     # Get bonds
-    bonds = get_bonds(ttns)
+    bonds = ttns.get_all_bonds()
     num_bonds = len(bonds)
     num_condition_numbers = len(params.condition_numbers)
 
@@ -335,30 +260,24 @@ def run_simulation(params: GaugeApplicationParams) -> Results:
     svd_params = SVDParameters(max_bond_dim=params.desired_bond_dim)
 
     index = 0
-    for bond_idx, (child_id, parent_id) in enumerate(bonds):
+    for bond_idx, bond in enumerate(bonds):
+        bond = tuple(bond)  # Ensure bond is a tuple for hashing
         for cond_num in params.condition_numbers:
             # Apply gauge transformations to both MPS and MPO
             # Use different seeds to ensure different gauges for MPS and MPO
             gauged_ttns = insert_gauge_transformations(
                 ttns,
+                bond,
                 condition_number=cond_num,
                 diagonal_generation_method=params.diagonal_generation_method,
                 seed=params.seed + bond_idx * 10000
             )
             gauged_ttno = insert_gauge_transformations(
                 ttno,
+                bond,
                 condition_number=cond_num,
                 diagonal_generation_method=params.diagonal_generation_method,
                 seed=params.seed + bond_idx * 10000 + 1  # Different seed for MPO
-            )
-
-            # Also apply the same gauge to the reference for comparison
-            # (this ensures we're measuring the error from the gauge, not from truncation)
-            # Actually, we need to compute exact application with gauges too
-            exact_gauged = apply_ttno_to_ttns(
-                deepcopy(gauged_ttns),
-                deepcopy(gauged_ttno),
-                ApplicationMethod.DIRECT
             )
 
             # Run SDC application
@@ -371,7 +290,7 @@ def run_simulation(params: GaugeApplicationParams) -> Results:
             end_time = time()
 
             # Compute error against exact gauged application
-            trunc_error = exact_gauged.distance(approx_ttns, normalise=True)
+            trunc_error = exact_ttns.distance(approx_ttns, normalise=True)
 
             set_result_values(
                 results,

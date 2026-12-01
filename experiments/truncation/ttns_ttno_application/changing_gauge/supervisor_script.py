@@ -23,21 +23,19 @@ def generate_parameter_set() -> list[GaugeApplicationParams]:
     Returns:
         list[GaugeApplicationParams]: A list of simulation parameters.
     """
-    structure = TTNStructure.MPS
+    structures = ((TTNStructure.MPS, 50),
+                  (TTNStructure.FTPS, 4))
     phys_dim = 2
-    sys_size = 10
     
     # Bond dimensions for MPS/MPO generation
-    bond_dims = (10, 20)
+    bond_dims = (10, 20, 30, 40, 50)
     
     # Desired bond dimensions for SDC truncation
-    desired_bond_dims = (10, 20)
+    desired_bond_dims = (10, 20, 30, 40, 50)
     
     # Condition numbers to test
     condition_numbers_sets = (
-        (1.0,),
-        (1.0, 10.0),
-        (1.0, 10.0, 100.0),
+        tuple(list(range(1, 11)) + list(range(10, 101, 10)) + list(range(100, 1001, 100))),
     )
     
     # Diagonal generation methods
@@ -52,16 +50,17 @@ def generate_parameter_set() -> list[GaugeApplicationParams]:
     seeds = (1234, 4321, 32974)
     
     param_set = []
-    for bond_dim, desired_dim, cond_nums, method, seed in product(
+    for bond_dim, desired_dim, cond_nums, method, seed, structure in product(
         bond_dims,
         desired_bond_dims,
         condition_numbers_sets,
         generation_methods,
-        seeds
+        seeds,
+        structures
     ):
         params = GaugeApplicationParams(
-            structure=structure,
-            sys_size=sys_size,
+            structure=structure[0],
+            sys_size=structure[1],
             phys_dim=phys_dim,
             bond_dim=bond_dim,
             desired_bond_dim=desired_dim,
