@@ -33,9 +33,10 @@ def generate_parameter_set() -> list[GaussianApplicationParams]:
             ApplicationMethod.ZIPUP,
             ApplicationMethod.DIRECT_TRUNCATE_RANDOM,
             ApplicationMethod.DIRECT_TRUNCATE,
-            ApplicationMethod.HALF_DENSITY_MATRIX
+            ApplicationMethod.HALF_DENSITY_MATRIX,
+            ApplicationMethod.SKETCH
                )
-    seeds = (1234, 4321, 32974, 238934, 239401)
+    seeds = (1234, 4321, 32974, 238934, 239401, 4894, 522594, 159851, 98452, 14561)
     bond_dims = (10, 20, 40, 50)
     param_set = []
     for structure, method, bond_dim, seed in product(structures, methods, bond_dims, seeds):
