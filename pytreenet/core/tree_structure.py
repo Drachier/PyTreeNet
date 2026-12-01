@@ -222,6 +222,22 @@ class TreeStructure():
         # Merely a wrapper for get_leaves
         return self.get_leaves(include_root=include_root)
 
+    def get_all_bonds(self) -> set[frozenset[str]]:
+        """
+        Returns a set of all bonds in the tree.
+
+        A bond is a connection between two nodes.
+
+        Returns:
+            set[frozenset[str]]: A set of frozensets, where each frozenset
+            contains the identifiers of two nodes that are connected by a bond.
+        """
+        bonds = set()
+        for node_id, node in self._nodes.items():
+            if not node.is_root():
+                bonds.add(frozenset([node_id, node.parent]))
+        return bonds
+
     def distance_to_node(self, center_node_id: str) -> Dict[str, int]:
         """
         Finds the distance of every node in the tree to a given node.

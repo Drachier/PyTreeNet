@@ -362,6 +362,22 @@ class TestTreeStructureMethods(unittest.TestCase):
         pairs = self.ts.find_pairs_of_distance(6)
         self.assertEqual(set(pairs), set())
 
+    def test_get_all_bonds(self):
+        """
+        Test that all bonds are found correctly.
+        """
+        found_bonds = self.ts.get_all_bonds()
+        correct_bonds = {(self.identifiers[1], self.identifiers[0]),
+                         (self.identifiers[2], self.identifiers[1]),
+                         (self.identifiers[3], self.identifiers[2]),
+                         (self.identifiers[4], self.identifiers[1]),
+                         (self.identifiers[5], self.identifiers[4]),
+                         (self.identifiers[6], self.identifiers[4]),
+                         (self.identifiers[7], self.identifiers[0]),
+                         (self.identifiers[8], self.identifiers[7])}
+        correct_bonds = {frozenset(pair) for pair in correct_bonds}
+        self.assertEqual(found_bonds, correct_bonds)
+
 class TestDistancePairsWithOpenLegs(unittest.TestCase):
     """
     Tests the pair finding while considering open legs.
