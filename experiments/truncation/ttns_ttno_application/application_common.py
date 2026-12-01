@@ -140,7 +140,8 @@ def run_simulation(params: ApplicationParams) -> Results:
             kwargs = {"num_sweeps": 2,
                       "var_svd_params": svd_params,
                       "dm_svd_params": svd_params}
-        elif params.appl_method == ApplicationMethod.SRC:
+        elif params.appl_method in {ApplicationMethod.SRC,
+                                    ApplicationMethod.SKETCH}:
             kwargs = {"desired_dimension": bond_dim}
         elif params.appl_method == ApplicationMethod.DIRECT_TRUNCATE:
             kwargs = {"params": svd_params}
