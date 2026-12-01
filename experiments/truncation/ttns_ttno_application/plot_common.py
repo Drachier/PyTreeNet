@@ -59,6 +59,8 @@ def method_name(params: ApplicationParams) -> str:
         return "ZipUpCan"
     if params.appl_method is ApplicationMethod.DIRECT_TRUNCATE_RANDOM:
         return "DirectRDM"
+    if params.appl_method is ApplicationMethod.SKETCH:
+        return "Sketch"
     raise ValueError(f"Unknown application method: {params.appl_method}")
 
 def method_colour(params: ApplicationParams) -> str:
@@ -91,6 +93,8 @@ def method_colour(params: ApplicationParams) -> str:
         return "tab:pink"
     if params.appl_method is ApplicationMethod.DIRECT_TRUNCATE_RANDOM:
         return "tab:cyan"
+    if params.appl_method is ApplicationMethod.SKETCH:
+        return "tab:lime"
     raise ValueError(f"Unknown application method: {params.appl_method}")
 
 def build_lineconfig(params: ApplicationParams) -> LineConfig:
